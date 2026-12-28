@@ -1,0 +1,201 @@
+# pg_slow_cause: design note
+
+**Status: approved on 2026-10-24; v0.1 stages 2, 2.1 and 3 implemented on 2026-10-25/26; first released as 0.1.0.**
+**v0.1 is Diagnose only: one function over a supplied plan. Detect and Review are v0.2.**
+
+**It needs a supplied plan. `auto_explain` only writes to the log. `EXPLAIN ANALYZE` executes the query.**
+
+## The question
+
+**What in this plan is making the query slow?**
+
+The input is an `EXPLAIN` plan as `jsonb`, not a live session. The tool never runs `EXPLAIN`, never
+connects to the source database and never reads a log. It parses the plan as data, ranks the causes it
+can see, and says what it cannot establish. It is pure SQL, PostgreSQL 14 and later, no restart and no
+`shared_preload_libraries`.
+
+The plan is supplied by the caller. It may come from `psql`, a monitoring tool, an `auto_explain` log
+the caller has already extracted, or a file. The extension does not extract it. `EXPLAIN ANALYZE`
+executes the query, so the caller must decide whether running it is safe; the extension never executes
+it. `EXPLAIN` without `ANALYZE` has estimates but no actuals, and the actual-based causes are then not
+established. A plan from another server or version is read as text and numbers; its objects, statistics
+and settings are not resolved locally.
+
+## Diagnose
+
+`slow_cause(plan jsonb)` returns one row per cause, ranked worst first. It accepts either the full
+`EXPLAIN (FORMAT JSON)` array or the `Plan` object. A malformed value, a non-plan JSON document or more
+than one plan is rejected as "not a plan"; it is never guessed at. `slow_cause_text(plan jsonb)` renders
+the same rows as short sentences.
+
+Each row carries:
+
+- the cause and the node where it was seen;
+- the plan fields that prove it and the node's share of total time;
+- a **certainty** column: `measured` or `not established`;
+- what to try, with its cost and risk;
+- the unknowns that stop the claim being stronger.
+
+| Cause | What the plan shows | Certainty | What to try, and what it costs |
+|---|---|---|---|
+| **Row-estimate error** | `Plan Rows` against `Actual Rows × Actual Loops` at the same node | measured when actuals exist | `ANALYZE` the relation, extended statistics, or a query rewrite; `ANALYZE` reads a sample and changes statistics, a rewrite changes the query |
+| **Disk sort or hash** | `Sort Method` external, `Sort Space Type` disk, `Hash Batches` above one | measured | more `work_mem`, fewer rows, or an index that avoids the sort; memory is taken from the server and concurrency multiplies it |
+| **Lossy bitmap** | `Lossy Heap Blocks` above zero | measured | more `work_mem`, a better index, or a plain index scan; memory and the risk that the plan chooses the bitmaps differently next time |
+| **Low cache hit** | shared hit against shared read blocks | measured ratio; low hit is a candidate, not a cause by itself | repeat the query, check storage, or reduce the blocks read with an index; a repeat executes the query and a warm cache may hide the problem |
+| **Rows removed by filter** | `Rows Removed by Filter` on a scan or join | measured | an index or partial index, a predicate rewrite, or a different join order; an index costs writes and space, and the planner may not use it |
+| **Excessive planning time** | `Planning Time` against `Execution Time` | measured; "excessive" is a fixed product label | prepared or generic plans, fewer partitions, or a simpler query; plan caching changes behaviour for other parameter values |
+| **What the plan does not show** | no field | not established | not a cause row: locks, other sessions, operating-system I/O, cache state, statistics freshness, parameter values, data distribution and the plan's source |
+
+A plan node is only one part of the query. The tool ranks a cause by its measured magnitude and the
+node's share of total time, not by a single score. The fixed labels are product rules, not user
+thresholds: a row estimate at least 10 times and at least 10 rows away from the actual is labelled an
+error, a shared-cache hit below 90 percent is labelled low, and planning time at or above half of the
+total is labelled excessive. They are stated in the output and are not configurable in v0.1.
+
+**What the plan does not show, and the tool says so:**
+
+- live locks, wait events, other sessions, or whether a concurrent query is the real cause;
+- operating-system CPU, I/O, memory or filesystem cache state;
+- whether the statistics are fresh, or why an estimate is wrong;
+- parameter values, a generic versus custom plan, or whether this plan is representative;
+- the query text unless the caller supplies it; the plan is not a SQL parser;
+- the source server, version, extensions or settings, unless the JSON carries them;
+- trigger, rule and function effects beyond what the plan reports;
+- whether running `EXPLAIN ANALYZE` changed data, and what the execution cost.
+
+`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` is the input that makes the measured causes possible.
+`EXPLAIN (FORMAT JSON)` alone leaves actual rows, buffers and timings out, so those causes are not
+established. `auto_explain` is a way to write plans to the log; the extension does not read the log and
+does not install or configure `auto_explain`.
+
+## v0.1 is Diagnose only
+
+`slow_cause(plan, same_source)` and `slow_cause_text(plan, same_source)` are the release. The
+optional sibling fields and the `same_source` assertion are implemented in stage 2. There is no
+`slow_cause_command()`: the plan
+often carries only a relation name or alias, not a schema-qualified object the tool can safely act on,
+and a printed command that guesses the object is worse than none. The Act column is advice text with
+its cost and risk; it never runs. There is no sampler, history table, pruner, notifier or alert state,
+and the tool writes nothing.
+
+The v0.1 contract check is **negative**: no `NOTIFY`, no claimed channel, no history table.
+
+Detect and Review are **v0.2**. A plan is a one-shot artifact supplied by a caller, not a standing
+condition; a sampler would need a source of plans and a history of query shapes, which is a different
+privacy and retention decision. The family's live-lock and table tools already cover the conditions a
+plan cannot see. v0.2 may add the alert and review machinery, or a command function where a plan names
+a safe object, after v0.1 has proved the diagnosis.
+
+## Grants
+
+Installing needs a superuser for `CREATE EXTENSION`. The readers are closed to `PUBLIC` and granted
+`EXECUTE`; they run with the caller's rights and read only the supplied `jsonb`. No catalog privilege is
+needed for the plan itself; if a later version resolves relations, it will say which grant it needs and
+will not make one up. Nothing is `SECURITY DEFINER`; v0.1 writes no table and needs no write grant.
+
+## The fixture
+
+One scratch PostgreSQL instance per major, 14 to 18 and 19.0 when listed, created for the run with a
+unique name and a label and removed by exact name; no shared cluster, no prune. The fixture generates
+each plan with `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` and passes the JSON to `slow_cause()`; the
+extension never generates or executes a plan.
+
+Cases: a stale or skewed estimate; a low-`work_mem` external sort and a multi-batch hash; a lossy
+bitmap heap scan; a filter that removes many rows; a plan with enough partitions or joins to make
+planning time material; a cold and a warm cache run; a plan without `ANALYZE`; a malformed or non-plan
+JSON; a plan with loops, subplans and CTEs; and a plan carrying unknown fields from another version.
+Each case asserts the cause, the certainty and the Act cost, and the no-actuals case asserts
+`not established` rather than a lower rank. A second grants leg runs the readers as a role with no
+grant (refused) and a role with the reader grant.
+
+## The one risk
+
+**A plan-only diagnosis is mistaken for a live cause.** A plan can show a spill, a bad estimate or a
+filter, but not the lock, the other session, the cold cache or the OS that actually made the query slow.
+The mitigation is the certainty column, the explicit "what the plan does not show" list, the Act advice
+with its cost and risk, and no command or automatic change in v0.1. The tool never says "this is the
+cause"; it says what the plan establishes.
+
+## Name check
+
+`pg_slow_cause` is not in the family's reserved list and is not on PGXN as of 2026-10-24. The
+internal repository now exists; the name is still free on PGXN. No commercial product name appears in
+this note.
+
+## Stages
+
+**v0.1**
+
+1. Skeleton: control file, 0.1.0, install and uninstall scripts, grants matrix, lint, `pgxn.toml`, CI on
+   14 to 18 (and 19.0 when listed), and the negative contract check: no `NOTIFY`, no claimed channel,
+   no history table.
+2. Diagnose: `slow_cause()`, `slow_cause_text()`, the causes, certainty, Act advice, the "not
+   established" list; scenarios and a defects suite.
+3. Benchmark script with a stated fixture and a self-check; upgrade check; uninstall check; tag v0.1.
+   Stage 3 added `scripts/bench-overhead.sh`, `scripts/check-upgrade.sh` and
+   `scripts/check-uninstall.sh`; the release tag is not cut by the agent.
+
+**v0.2**
+
+4. Detect and Review, and a command function only where the plan names a safe object; after v0.1.
+
+## Out of scope
+
+Executing `EXPLAIN` or the query; reading `auto_explain` logs; connecting to the source database; parsing
+or rewriting SQL; collecting plans automatically; live locks, sessions and wait events; operating-system
+and storage metrics; plan-regression comparison across plans; multiple plans in one call; machine
+learning; a UI or hosted app; and Detect or Review in v0.1. The extension reads the plan it is given and
+says what the plan cannot show.
+
+## What was checked while writing this
+
+The name check above. Stage 2 ran the real-plan suite on PostgreSQL 14 and 18. It covers the
+row-estimate, sort, multi-batch hash, filter, planning, cache-hit, lossy and no-actuals cases, the
+malformed-input cases and the `same_source` false/true/absent-sibling states. Stage 2.1 added the
+real-sibling and inferred-zero checks, and ran them on 14 and 18. Stage 3 ran the full install,
+pgTAP, scenarios, upgrade, uninstall and benchmark checks on PostgreSQL 14, 15, 16, 17 and 18, one
+major at a time. Stage 3.1 narrowed the sibling exception and ran the full matrix on PostgreSQL 19.0
+in a local test image. CI covers 14 and 18 on PostgreSQL runners and 15 to 17 and 19.0 as job
+containers; it does not pull a missing image. One native `failure-status` job waits on every lint
+and install job and posts a single status naming the jobs that failed.
+
+## Family contract
+
+All objects are prefixed `slow_cause_*`. There is no custom setting; if one is added it is
+`slow_cause.<setting>`.
+
+**Optional sibling.** `pg_bloat_cause` may expand the report for the plan's relation. The documented
+reader is `bloat_cause_findings()`; it adds the dead rows, dead bytes and the vacuum cause or holder for
+that relation. `bloat_dead_rows_source` carries the sibling's own `dead_rows_source`; for the local
+inferred zero it is `inferred`. The documented values are `estimated` and `measured` from the sibling,
+plus `inferred` for the local zero. The expanded fields are `not installed` when `pg_bloat_cause` is
+absent, `not supported` when it is older than 0.7.0 or its version is not an exact numeric release
+version, `not established` when the reader's data or the caller's privilege cannot support the claim,
+and a measured value otherwise; zero is a measured value, never "absent" or "cannot tell". A local
+relation with no dead rows is measured zero even though the sibling omits that table from
+`bloat_cause_findings()`. The sibling boundary catches only an unsupported reader shape, a missing
+function/table and insufficient privilege; any other sibling error propagates instead of being
+relabelled `not established`. The basic plan report is complete and identical without the sibling.
+
+**Same-source assertion.** The expanded fields are joined to the local `pg_bloat_cause` only when the
+caller asserts, through an explicit `same_source` argument (default false), that the supplied plan came
+from the same database and cluster. Without that assertion the related fields are `not established`;
+a plan from another server is never joined to local catalogs. If the plan's relation cannot be resolved
+unambiguously, the fields are `not established` too.
+
+Detection is through `pg_extension` by `extname`; the namespace is read from
+`pg_extension.extnamespace` joined to `pg_namespace`; the version is `pg_extension.extversion` compared
+with 0.7.0. The documented function is called read-only with the caller's rights; no sibling table is
+read, nothing is written, and no sibling setting is changed.
+
+Stage 2.1 tests `same_source` false, `same_source` true with no sibling installed, a cause with no
+relation, a healthy relation with zero dead rows, a relation with dead rows, `bloat_dead_rows_source`
+with values `inferred` and `estimated`, and a prerelease sibling version. The measured cases use a test-only `pg_bloat_cause` 0.7.0 fixture;
+the real sibling and an older numeric sibling remain unverified in this pass. The basic rows are
+identical, and the expanded fields differ only by state or value. A pair stack entry for
+`pg_slow_cause + pg_bloat_cause` is added to the family stack manifest and the coexist run when both are
+released.
+
+**Deferred performance note.** Stage 2.1 does not cache the `pg_extension` lookup or relation-level
+`bloat_cause_findings()` answers across cause rows. A plan with many relation-bearing causes repeats
+those lookups. This is finding 5 from the review and is deferred; no behaviour changes now.

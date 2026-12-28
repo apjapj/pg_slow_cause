@@ -1,0 +1,5 @@
+# Test-only sibling fixture for pg_slow_cause.
+comment = 'Test-only pg_bloat_cause surface for the pg_slow_cause suite'
+default_version = '0.7.0'
+relocatable = false
+trusted = false

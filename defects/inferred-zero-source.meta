@@ -1,0 +1,6 @@
+id=inferred-zero-source
+class=regression
+found=2026-10-25 review
+fixed=0.1.0
+test=test/03_sibling.sql
+detail=A zero derived from local statistics, because the sibling omits a healthy table, is tagged inferred, not estimated.

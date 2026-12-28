@@ -1,0 +1,12 @@
+--- a/pg_slow_cause--0.1.0.sql
++++ b/pg_slow_cause--0.1.0.sql
+@@ -452,9 +452,6 @@
+       IF NOT FOUND THEN
+         bloat_state := 'not installed';
+         bloat_unknowns := ARRAY['pg_bloat_cause is not installed.'];
+-      ELSIF ext_version !~ '^[0-9]+\.[0-9]+\.[0-9]+$' THEN
+-        bloat_state := 'not supported';
+-        bloat_unknowns := ARRAY[format('pg_bloat_cause version %s is not a supported release version.', ext_version)];
+       ELSIF string_to_array(ext_version, '.')::int[] < ARRAY[0, 7, 0] THEN
+         bloat_state := 'not supported';
+         bloat_unknowns := ARRAY[format('pg_bloat_cause %s is older than 0.7.0.', ext_version)];

@@ -1,0 +1,13 @@
+--- a/pg_slow_cause--0.1.0.sql
++++ b/pg_slow_cause--0.1.0.sql
+@@ -136,10 +136,6 @@
+             USING ERRCODE = '22023';
+         END IF;
+         v_num := (v_node ->> v_field)::numeric;
+-        IF v_num < 0 THEN
+-          RAISE EXCEPTION 'not a plan: node % field % is negative', v_path, v_field
+-            USING ERRCODE = '22023';
+-        END IF;
+       END IF;
+     END LOOP;
+   END LOOP;

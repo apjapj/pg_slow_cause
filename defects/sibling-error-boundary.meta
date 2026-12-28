@@ -1,0 +1,6 @@
+id=sibling-error-boundary
+class=regression
+found=2026-10-26 review
+fixed=0.1.0
+test=test/03_sibling.sql
+detail=An unexpected error from the sibling reader must propagate, not be relabelled not established.
