@@ -2,6 +2,8 @@
 
 **What in this plan is making the query slow?**
 
+![Terminal output of pg_slow_cause on PostgreSQL 18: from an EXPLAIN ANALYZE plan, a sort spilled to disk and took 95% of the time, and a sequential scan removed 187,500 rows by filter, each with its evidence and suggested action.](https://github.com/apjapj/pg_incident_watch/raw/main/images/pg_slow_cause.png)
+
 pg_slow_cause reads an `EXPLAIN (FORMAT JSON)` plan that you supply and returns the causes of the
 slowness, worst first: the plan node, the evidence from the plan, the node's share of the measured
 time, what to try and what that costs. It never runs `EXPLAIN` or the query, never connects to the
