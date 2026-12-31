@@ -1,0 +1,12 @@
+--- a/pg_slow_cause--0.2.0.sql
++++ b/pg_slow_cause--0.2.0.sql
+@@ -99,9 +99,6 @@
+     RAISE EXCEPTION 'not a plan: Plan is not an object with a Node Type' USING ERRCODE = '22023';
+   END IF;
+ 
+-  IF doc ? 'Plan' AND doc ? 'Node Type' THEN
+-    RAISE EXCEPTION 'not a plan: both Plan and Node Type are present' USING ERRCODE = '22023';
+-  END IF;
+ 
+   -- Validate the whole tree before ranking it. A malformed child, a non-array Plans value, a
+   -- negative measured field or a partial actuals tree is not guessed at.

@@ -1,0 +1,10 @@
+--- a/pg_slow_cause--0.2.0.sql
++++ b/pg_slow_cause--0.2.0.sql
+@@ -561,7 +561,6 @@
+         FROM findings
+        -- A plan without an actuals tree establishes no measured cause, even when a caller
+        -- supplies a field such as Sort Method, Lossy Heap Blocks or Rows Removed by Filter.
+-       WHERE has_actuals
+     )
+     SELECT rank, cause, path AS node_path, node_type, relation_schema, relation_name,
+            share AS node_share, certainty, evidence, action, cost, unknowns,
