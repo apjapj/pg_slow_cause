@@ -15,6 +15,13 @@ setup)
     # the shared runner runs this hook as postgres: it cannot write the root-owned extension
     # directory. Copy only what is missing; host-mode ci/job.sh installs just the extension itself.
     sharedir=$(run pg_config --sharedir)
+    # Host-mode ci/job.sh copies only the default version's script; the upgrade check needs every
+    # released script and the update scripts. Runner and container jobs get them from make install.
+    if [ "$mode" = host ]; then
+        for f in pg_slow_cause--*.sql; do
+            docker cp "$f" "$cc:$sharedir/extension/$f" >/dev/null || exit 1
+        done
+    fi
     for f in test/fixtures/pg_bloat_cause.control test/fixtures/pg_bloat_cause--0.6.0.sql \
              test/fixtures/pg_bloat_cause--0.7.0.sql test/fixtures/pg_bloat_cause--0.7.0rc1.sql \
              test/fixtures/pg_bloat_cause--0.7.1.sql; do

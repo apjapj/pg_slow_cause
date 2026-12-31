@@ -7,12 +7,13 @@
 pg_slow_cause reads an `EXPLAIN (FORMAT JSON)` plan that you supply and returns the causes of the
 slowness, worst first: the plan node, the evidence from the plan, the node's share of the measured
 time, what to try and what that costs. It never runs `EXPLAIN` or the query, never connects to the
-database the plan came from, and never reads a log.
+database the plan came from, and never reads a log. You can save an analysis to compare plans and
+count repeat offenders later; nothing is stored unless you ask.
 
 - PostgreSQL 14 or later. Pure SQL: no `shared_preload_libraries`, no restart.
-- Installing needs a superuser for `CREATE EXTENSION`. Using it needs only `EXECUTE` on its two
-  functions, which is revoked from `PUBLIC` until you grant it.
-- Status: 0.1.0, the first public release.
+- Installing needs a superuser for `CREATE EXTENSION`. Every function, table and view is revoked
+  from `PUBLIC` until you grant it.
+- Status: 0.2.0. Updates from 0.1.0 with `ALTER EXTENSION pg_slow_cause UPDATE`.
 
 ## Example
 
@@ -46,7 +47,14 @@ sentences.
 - lossy bitmap heap blocks;
 - a shared-cache hit ratio below 90 percent (a candidate, not a cause by itself);
 - rows removed by a filter or join filter;
-- planning time at or above half of the planning plus execution time.
+- planning time at or above half of the planning plus execution time;
+- JIT compilation taking at least a tenth of the execution time;
+- a `Gather` that started fewer parallel workers than it planned;
+- a step repeated at least 1,000 times: the inner side of a nested loop, or a correlated subquery;
+- an index-only scan that still read the table at least 100 times and for at least a tenth of the
+  rows it returned (heap fetches);
+- a trigger taking at least a tenth of the execution time, with index advice for a foreign-key
+  trigger.
 
 The thresholds are fixed, not settings. Rows are ranked by the node's share of the measured time and
 then by the size of the cause; the plan is not reduced to a score. Certainty is `measured` or
@@ -55,6 +63,39 @@ then by the size of the cause; the plan is not reduced to a score. Certainty is 
 A plan without `ANALYZE` has no actual rows, times or buffers, so the measured causes are
 `not established`. The result then carries one `what the plan does not show` row, and the text
 function starts with `not established:`.
+
+## Save an analysis, compare plans, find repeat offenders
+
+`slow_cause()` stores nothing. When you want to keep an analysis, save it:
+
+```sql
+SELECT slow_cause_save(:'plan'::jsonb, source => 'explain', label => 'checkout, slow run');
+```
+
+It returns a `plan_id` and stores the plan, its findings and where it came from: `source`
+(`explain`, `log`, `tool` or `other`), `queryid` and `captured_at` when you give them. Unknown values
+stay empty; a `VERBOSE` plan made with `compute_query_id` on carries its own query id. Pass
+`keep_plan => false` to keep the findings without the plan text, which can hold literal values from
+the query.
+
+- `slow_cause_findings` is a view of every saved finding with its plan's source, query id and
+  capture time, and no plan text. A monitoring role reads it with `SELECT` on the view alone.
+- `slow_cause_repeats(since => '30 days')` returns one row per cause and table across the saved
+  analyses: how many analyses, findings and distinct query ids, how many came from logs, and the
+  worst share. No plan text.
+- `slow_cause_compare(before, after)` shows what changed between two plans of the same query, given
+  as `jsonb` or as two saved `plan_id`s: planning and execution time, then every node matched in
+  plan order by node type, strategy, relation and join type, with its own time, rows, loops and the
+  causes found on each side. Nodes only in one plan are `added` or `removed`; a node of the same type
+  that moved to another table or strategy in the same place is `changed`.
+- `slow_cause_prune()` deletes analyses older than 30 days and clears plan text older than 7 days.
+  Nothing runs it for you; schedule it.
+
+When [pg_query_regress](https://github.com/apjapj/pg_query_regress) says a query got slower, its
+`query_regress_command(queryid)` prints the `EXPLAIN` to run. Run it with `ANALYZE` (and `BUFFERS`)
+where that is safe, save that plan next to an older one for the same query id, and compare them by
+`plan_id`. Who may read saved plans, and how long they are kept, is in
+[INSTALL.md](INSTALL.md#saved-plans-what-they-hold-and-how-long).
 
 ## Optional: dead rows from pg_bloat_cause
 
@@ -85,11 +126,13 @@ Then, in the database where you want it:
 
 ```sql
 CREATE EXTENSION pg_slow_cause;
-GRANT EXECUTE ON FUNCTION slow_cause(jsonb, boolean), slow_cause_text(jsonb, boolean) TO monitoring;
+GRANT EXECUTE ON FUNCTION slow_cause(jsonb, boolean), slow_cause_text(jsonb, boolean),
+      slow_cause_compare(jsonb, jsonb), slow_cause_repeats(interval) TO monitoring;
+GRANT SELECT ON slow_cause_findings TO monitoring;
 ```
 
-On PostgreSQL 13 and older, `CREATE EXTENSION` refuses with a version error. The grants and the
-accepted plan shapes are in [INSTALL.md](INSTALL.md). The design is in [docs/design.md](docs/design.md).
+On PostgreSQL 13 and older, `CREATE EXTENSION` refuses with a version error. The grants for saving
+and pruning, and the accepted plan shapes, are in [INSTALL.md](INSTALL.md). The design is in [docs/design.md](docs/design.md).
 
 <!-- BEGIN family section: generated from scripts/family.toml by scripts/family-section.py; edit the list, not this text -->
 ## The family
@@ -108,6 +151,10 @@ pg_slow_cause is one of a family of small, pure-SQL PostgreSQL extensions. Each 
 | **pg_slow_cause** (this extension) | What in this plan is making the query slow? |
 | [pg_wal_pressure](https://github.com/apjapj/pg_wal_pressure) | Why is WAL piling up? |
 | [pg_lag_cause](https://github.com/apjapj/pg_lag_cause) | Why is the standby behind? |
+| [pg_upgrade_ready](https://github.com/apjapj/pg_upgrade_ready) | What will break when I upgrade? |
+| [pg_privilege_drift](https://github.com/apjapj/pg_privilege_drift) | Who can do more than they should? |
+| [pg_connection_cause](https://github.com/apjapj/pg_connection_cause) | Who is using all the connections? |
+| [pg_corruption_scope](https://github.com/apjapj/pg_corruption_scope) | What is damaged, and how far does it go? |
 
 The current list, the shared alert format and the reference listener are in [pg_incident_watch](https://github.com/apjapj/pg_incident_watch). That repository also has the script that installs the extensions together in one database and runs their tests.
 <!-- END family section -->

@@ -1,0 +1,6 @@
+id=findings-view-plan-text
+class=audit
+found=2026-12-30 0.2.0 security audit
+fixed=0.2.0
+test=test/06_saved.sql
+detail=The findings view, readable with a grant on the view alone, must never carry the saved plan text, which can hold literal values from queries.

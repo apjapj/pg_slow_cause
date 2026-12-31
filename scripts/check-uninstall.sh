@@ -2,8 +2,8 @@
 # check-uninstall.sh: prove that DROP EXTENSION and the script pair leave no extension objects.
 #
 # It creates one uniquely named scratch database, installs the extension, records its schema and
-# member count, drops it, then checks that the extension, its two readers and every slow_cause_*
-# relation are gone. It repeats the same checks after scripts/sql/install.sql and
+# member count, drops it, then checks that the extension, every slow_cause* function and every
+# slow_cause* relation (the saved-analysis tables, their sequence and the findings view) are gone. It repeats the same checks after scripts/sql/install.sql and
 # scripts/sql/uninstall.sql. It removes exactly that one database by name on exit; it never drops a
 # database by pattern and never prunes. Needs a role that can CREATE DATABASE.
 #
@@ -40,7 +40,7 @@ check_absent() {
     local ext funcs rels
     ext=$(count "SELECT count(*) FROM pg_extension WHERE extname='$EXT'")
     funcs=$(count "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-                    WHERE n.nspname='$schema' AND p.proname IN ('slow_cause','slow_cause_text')")
+                    WHERE n.nspname='$schema' AND p.proname LIKE 'slow_cause%'")
     rels=$(count "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
                    WHERE n.nspname='$schema' AND c.relname LIKE 'slow_cause%'")
     [ "$ext" = 0 ] || { echo "check-uninstall: $label left an extension row" >&2; exit 1; }
@@ -52,7 +52,8 @@ check_absent "DROP EXTENSION"
 
 "$PSQL" -X -q -v ON_ERROR_STOP=1 -d "$db" -f scripts/sql/install.sql
 script_version=$(count "SELECT extversion FROM pg_extension WHERE extname='$EXT'")
-[ "$script_version" = "0.1.0" ] || { echo "check-uninstall: install.sql created $script_version" >&2; exit 1; }
+default_version=$(count "SELECT default_version FROM pg_available_extensions WHERE name='$EXT'")
+[ "$script_version" = "$default_version" ] || { echo "check-uninstall: install.sql created $script_version" >&2; exit 1; }
 echo "install.sql created $script_version"
 "$PSQL" -X -q -v ON_ERROR_STOP=1 -d "$db" -f scripts/sql/uninstall.sql
 check_absent "the install/uninstall script pair"

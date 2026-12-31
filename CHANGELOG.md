@@ -1,5 +1,35 @@
 # pg_slow_cause changes
 
+## 0.2.0 (2026-12-31)
+
+Abstract: "What in this plan is making the query slow?"
+
+- Five more causes from the same plan, each with evidence, action, cost and unknowns:
+  `slow JIT compilation` (JIT total at least a tenth of the execution time),
+  `fewer parallel workers than planned` (a `Gather` or `Gather Merge` that launched fewer),
+  `repeated inner step` (the inner side of a nested loop, or a correlated subquery, run at least
+  1,000 times), `index-only scan reading the table` (at least 100 heap fetches and at least a tenth
+  of the rows returned) and `slow trigger` (at least a tenth of the execution time; a foreign-key
+  trigger gets index advice). `JIT`, `Triggers`, `Workers Planned`, `Workers Launched` and
+  `Heap Fetches` are validated like the other fields; a malformed value is "not a plan" (22023).
+- Saved analyses: `slow_cause_save()` analyses a plan and stores it, its findings and where it came
+  from (`source`, `queryid`, `captured_at`; empty when unknown, never guessed; a `VERBOSE` plan's
+  `Query Identifier` fills `queryid`). `keep_plan => false` keeps the findings only.
+  `slow_cause()` itself still stores nothing.
+- `slow_cause_findings`, a view of the saved findings with their source and no plan text, readable
+  with a grant on the view alone.
+- `slow_cause_prune()`: deletes analyses after 30 days and clears plan text after 7, by default.
+- `slow_cause_compare()`: two plans, as `jsonb` or saved `plan_id`s, matched node by node in plan
+  order by node type, strategy, relation and join type, with own time, rows, loops and causes on
+  each side.
+- `slow_cause_repeats()`: one row per cause and table across the saved analyses, with counts and
+  no plan text.
+- Update script from 0.1.0; existing grants on `slow_cause()` and `slow_cause_text()` are kept. The
+  upgrade check now also compares tables, columns, constraints, indexes, the view and what
+  `pg_dump` keeps, and checks that a 0.1.0 grant survives.
+- Template re-synced: the update-aware contract check, the function `search_path` check, the
+  planted-binding check and the release kit's private-name list.
+
 ## 0.1.0 (2026-12-28)
 
 The first public release.

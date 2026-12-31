@@ -1,0 +1,6 @@
+id=guessed-capture-time
+class=audit
+found=2026-12-30 0.2.0 security audit
+fixed=0.2.0
+test=test/06_saved.sql
+detail=An unknown capture time stays empty; filling it with the save time would make a report treat a plan copied from a log as new.

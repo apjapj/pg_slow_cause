@@ -1,6 +1,6 @@
---- a/pg_slow_cause--0.1.0.sql
-+++ b/pg_slow_cause--0.1.0.sql
-@@ -136,10 +136,6 @@
+--- a/pg_slow_cause--0.2.0.sql
++++ b/pg_slow_cause--0.2.0.sql
+@@ -137,10 +137,6 @@
              USING ERRCODE = '22023';
          END IF;
          v_num := (v_node ->> v_field)::numeric;
