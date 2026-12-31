@@ -1,7 +1,7 @@
 # pg_slow_cause: design note
 
 **Status: approved on 2026-10-24; v0.1 stages 2, 2.1 and 3 implemented on 2026-10-25/26; first released as 0.1.0.**
-**v0.1 is Diagnose only: one function over a supplied plan. Detect and Review are v0.2.**
+**0.2.0 (2026-12-30) adds five causes, saved analyses on request, plan comparison and repeat offenders; still no sampler or alerts.**
 
 **It needs a supplied plan. `auto_explain` only writes to the log. `EXPLAIN ANALYZE` executes the query.**
 
@@ -86,12 +86,64 @@ privacy and retention decision. The family's live-lock and table tools already c
 plan cannot see. v0.2 may add the alert and review machinery, or a command function where a plan names
 a safe object, after v0.1 has proved the diagnosis.
 
+## 0.2.0: saved analyses, comparison, repeat offenders
+
+The 0.1 note above ruled out a sampler and history because a plan is a one-shot artifact and
+storing plans is a privacy and retention decision. 0.2.0 keeps that line: nothing collects plans.
+A caller who wants to keep an analysis calls `slow_cause_save()`; `slow_cause()` still stores
+nothing. That gives a report something to read and a comparison two plans to compare, without a
+sampler.
+
+- **What is stored.** `slow_cause_plan` holds one row per saved plan: `source` (`explain`, `log`,
+  `tool`, `other` or empty), `queryid` and `captured_at` when the caller gives them (a `VERBOSE`
+  plan's own `Query Identifier` fills `queryid`; a different value passed alongside is refused),
+  who saved it and when, the plan's planning and execution time, and the plan text unless
+  `keep_plan => false`. `slow_cause_finding` holds the `slow_cause()` rows as they were at save time.
+  Unknown values stay empty, never guessed. `captured_at` more than five minutes in the future is
+  refused.
+- **Who reads what.** The plan text can hold literal values from the query, so it is only in
+  `slow_cause_plan.plan`. `slow_cause_findings` is a view of the findings and the plan metadata with
+  no plan text; as an ordinary view it runs with its owner's rights, so a monitoring role reads it
+  with a grant on the view alone. The saver gets column-level `INSERT` that leaves out `saved_by` and
+  `saved_at`, so they always take their defaults, and `SELECT (plan_id)` for `RETURNING`; it cannot
+  read plan text. The pruner gets `DELETE`, `UPDATE (plan, plan_cleared_at)` and
+  `SELECT (saved_at, plan_cleared_at)`; it cannot read plan text either. The cascade from
+  `slow_cause_plan` deletes the findings without a grant on `slow_cause_finding`.
+- **Retention.** `slow_cause_prune(older_than => '30 days', plan_text_older_than => '7 days')`.
+  Plan text goes first because the findings are what repeat counts need, and the text is what
+  carries literals. Nothing runs it unprompted, as with the family's other prune functions.
+  Both tables and the identity sequence are registered with `pg_extension_config_dump`, so a dump
+  carries saved plans; the install notes say to prune before a dump that leaves your control.
+- **Plans from logs.** A log reader already covers plans from server logs. A report reads
+  pg_slow_cause findings for the plans saved here and skips any it already has from the logs, using
+  `source = 'log'`, or `queryid` and `captured_at` for a plan copied from a log without a label.
+- **Comparison.** `slow_cause_compare(before, after)` takes two plans as `jsonb` or two saved
+  `plan_id`s. Each plan is flattened depth first; nodes are matched by the key (node type,
+  strategy, relation name, join type) on the longest common subsequence, then, in each gap between
+  matches, a before node is paired with the next unmatched after node of the same type (`changed`),
+  and the rest are `removed` or `added`. Own time is a node's time over all loops less its
+  non-InitPlan children's, clamped at zero; under parallel workers and CTE scans it is approximate,
+  as it is in `EXPLAIN` itself. The time change uses fixed bands: below 0.05 ms on both sides is
+  `tiny`, within 10 percent is `same`. At most a million node pairs are compared.
+- **Repeat offenders.** `slow_cause_repeats(since)` groups the saved findings with a rank by cause,
+  schema and relation, with distinct analyses, findings, query ids, analyses without a query id,
+  analyses from logs and the worst share. It reads only the view.
+
+The five new causes use fixed labels, like the 0.1 ones: JIT total at or above 10 percent of the
+execution time; a `Gather` or `Gather Merge` whose `Workers Launched` is below `Workers Planned`; a
+node with at least 1,000 loops on the inner side of a nested loop or under a `SubPlan` (not a CTE);
+an `Index Only Scan` with at least 100 heap fetches and at least a tenth of its rows; a trigger at
+or above 10 percent of the execution time. JIT `Timing.Generation` is a number before PostgreSQL 17
+and an object from 17 (measured on 14, 17 and 19), so only `Timing.Total` is read. A trigger row's
+relation has no schema in the plan, so `same_source` never joins it to the sibling.
+
 ## Grants
 
 Installing needs a superuser for `CREATE EXTENSION`. The readers are closed to `PUBLIC` and granted
 `EXECUTE`; they run with the caller's rights and read only the supplied `jsonb`. No catalog privilege is
 needed for the plan itself; if a later version resolves relations, it will say which grant it needs and
-will not make one up. Nothing is `SECURITY DEFINER`; v0.1 writes no table and needs no write grant.
+will not make one up. Nothing is `SECURITY DEFINER`; v0.1 writes no table and needs no write grant. The 0.2.0 grants for
+saving, reading saved findings, reading plan text and pruning are in INSTALL.md.
 
 ## The fixture
 
@@ -135,15 +187,17 @@ this note.
    Stage 3 added `scripts/bench-overhead.sh`, `scripts/check-upgrade.sh` and
    `scripts/check-uninstall.sh`; the release tag is not cut by the agent.
 
-**v0.2**
+**0.2.0**
 
-4. Detect and Review, and a command function only where the plan names a safe object; after v0.1.
+4. Five more causes, saved analyses on request, the findings view, prune, compare and repeat
+   offenders; update script from 0.1.0. Detect, Review and a command function are still not built.
 
 ## Out of scope
 
 Executing `EXPLAIN` or the query; reading `auto_explain` logs; connecting to the source database; parsing
 or rewriting SQL; collecting plans automatically; live locks, sessions and wait events; operating-system
-and storage metrics; plan-regression comparison across plans; multiple plans in one call; machine
+and storage metrics; plan-regression detection across a workload (pg_query_regress does that;
+0.2.0 compares two plans the caller picks); machine
 learning; a UI or hosted app; and Detect or Review in v0.1. The extension reads the plan it is given and
 says what the plan cannot show.
 

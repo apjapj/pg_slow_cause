@@ -255,8 +255,8 @@ SELECT ok(
 -- Moved from 00_install.sql at template adoption on 2026-10-26: the stage-specific object list.
 SELECT is(
     (SELECT extversion FROM pg_extension WHERE extname = 'pg_slow_cause'),
-    '0.1.0',
-    'the extension reports version 0.1.0'
+    '0.2.0',
+    'the extension reports version 0.2.0'
 );
 SELECT ok(
     to_regprocedure('public.slow_cause(jsonb,boolean)') IS NOT NULL,

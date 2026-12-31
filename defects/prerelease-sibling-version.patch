@@ -1,6 +1,6 @@
---- a/pg_slow_cause--0.1.0.sql
-+++ b/pg_slow_cause--0.1.0.sql
-@@ -452,9 +452,6 @@
+--- a/pg_slow_cause--0.2.0.sql
++++ b/pg_slow_cause--0.2.0.sql
+@@ -629,9 +629,6 @@
        IF NOT FOUND THEN
          bloat_state := 'not installed';
          bloat_unknowns := ARRAY['pg_bloat_cause is not installed.'];
