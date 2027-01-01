@@ -1,0 +1,10 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -979,6 +979,7 @@
+        p.planning_ms,
+        p.execution_ms,
+        p.plan_cleared_at IS NULL AS plan_kept,
++       p.plan,
+        f.ordinal,
+        f.rank,
+        f.cause,

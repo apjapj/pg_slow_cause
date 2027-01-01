@@ -1,0 +1,6 @@
+id=no-actuals-measured
+class=regression
+found=2026-11-18 close-out audit
+fixed=0.1.0
+test=test/04_no_actuals.sql
+detail=A plan without an actuals tree must establish no measured cause, even when a caller supplies Sort Method, Lossy Heap Blocks or Rows Removed by Filter.

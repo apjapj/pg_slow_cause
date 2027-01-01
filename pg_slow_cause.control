@@ -1,0 +1,5 @@
+# pg_slow_cause extension
+comment = 'What in this plan is making the query slow?'
+default_version = '0.3.0'
+relocatable = false
+trusted = false

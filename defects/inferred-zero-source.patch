@@ -1,0 +1,11 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -672,7 +672,7 @@
+               bloat_dead_rows := 0;
+               bloat_dead_pct := 0;
+               bloat_dead_bytes := 0;
+-              bloat_dead_rows_source := 'inferred';
++              bloat_dead_rows_source := 'estimated';
+               bloat_cause := 'none';
+               bloat_detail := 'no dead rows; nothing for vacuum to clean';
+               bloat_unknowns := ARRAY['zero dead rows inferred from local statistics because pg_bloat_cause omits tables with no dead rows.'];

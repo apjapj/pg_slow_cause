@@ -1,0 +1,11 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -941,7 +941,7 @@
+                    AND jsonb_array_length(node -> 'Plans') > 0)
+       INTO v_shape, v_nodes, v_deep
+       FROM ordered;
+-    IF v_nodes > 100000 OR v_deep THEN
++    IF v_nodes > 100000 THEN
+       v_shape := NULL;
+     END IF;
+   END IF;

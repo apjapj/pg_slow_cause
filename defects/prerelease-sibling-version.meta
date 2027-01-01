@@ -1,0 +1,6 @@
+id=prerelease-sibling-version
+class=regression
+found=2026-10-25 Stage 2.1 review
+fixed=0.1.0
+test=test/03_sibling.sql
+detail=A pre-release or unparseable pg_bloat_cause version is not supported, not compared as a number.

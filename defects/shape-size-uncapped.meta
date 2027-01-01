@@ -1,0 +1,6 @@
+id=shape-size-uncapped
+class=audit
+found=2027-01-01 0.3.0 pre-release audit (SC3-1)
+fixed=0.3.0
+test=test/08_shapes.sql
+detail=A plan deeper than 1,000 levels or larger than 100,000 nodes gets no shape, so a huge plan cannot hold a backend or the 0.3.0 update for minutes.

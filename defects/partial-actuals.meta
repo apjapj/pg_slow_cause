@@ -1,0 +1,6 @@
+id=partial-actuals
+class=regression
+found=2026-10-25 Stage 2.1 review
+fixed=0.1.0
+test=test/02_defects.sql
+detail=A plan whose actual rows, loops or total time are present on some nodes only is refused with SQLSTATE 22023.

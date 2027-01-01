@@ -1,0 +1,11 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -1083,7 +1083,7 @@
+   INSERT INTO @extschema@.slow_cause_plan
+          (source, queryid, captured_at, label, same_source, has_actuals,
+           planning_ms, execution_ms, plan, plan_cleared_at)
+-  VALUES (source, v_queryid, captured_at, label, same_source, v_has,
++  VALUES (source, v_queryid, coalesce(captured_at, pg_catalog.now()), label, same_source, v_has,
+           v_planning, v_execution,
+           plan,
+           CASE WHEN keep_plan THEN NULL ELSE pg_catalog.now() END)

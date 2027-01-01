@@ -1,0 +1,11 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -864,7 +864,7 @@
+ BEGIN
+   IF NEW.plan IS NULL THEN
+     IF TG_OP = 'UPDATE' THEN
+-      NEW.plan_shape := OLD.plan_shape;
++      NEW.plan_shape := NULL;
+     END IF;
+     RETURN NEW;
+   END IF;

@@ -1,0 +1,6 @@
+id=parallel-share-summed
+class=review
+found=2027-01-01 issue 25 comment (0.2.0 run on PostgreSQL 16.16)
+fixed=0.3.0
+test=test/09_parallel_share.sql
+detail=Below a Gather, time times loops is summed over the parallel processes; node_share must be a share of elapsed time and never pass 100%.

@@ -1,0 +1,11 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -913,7 +913,7 @@
+                         ELSE quote_ident(x.child ->> 'Strategy') END END, CASE WHEN jsonb_typeof(x.child -> 'Join Type') = 'string' THEN
+                    CASE WHEN x.child ->> 'Join Type' ~ '^[A-Z][A-Za-z]*( [A-Z][A-Za-z]*)*$' THEN x.child ->> 'Join Type'
+                         ELSE quote_ident(x.child ->> 'Join Type') END END), '') || ')',
+-               'on ' || CASE WHEN jsonb_typeof(x.child -> 'Relation Name') = 'string' THEN quote_ident(x.child ->> 'Relation Name') END,
++               'on ' || (x.child ->> 'Relation Name'),
+                'using ' || CASE WHEN jsonb_typeof(x.child -> 'Index Name') = 'string' THEN quote_ident(x.child ->> 'Index Name') END) AS label
+             FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(n.node -> 'Plans') = 'array' THEN n.node -> 'Plans' ELSE '[]'::jsonb END

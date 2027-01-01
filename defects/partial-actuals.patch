@@ -1,0 +1,11 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -233,7 +233,7 @@
+     INTO v_count, v_any, v_all
+     FROM nodes;
+ 
+-  IF has_actuals AND (v_any <> v_count OR v_all <> v_count) THEN
++  IF false THEN
+     RAISE EXCEPTION 'not a plan: actual rows, loops or total time are partial'
+       USING ERRCODE = '22023';
+   ELSIF NOT has_actuals AND v_any <> 0 THEN
