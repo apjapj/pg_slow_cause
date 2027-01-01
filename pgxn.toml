@@ -30,4 +30,5 @@ leave_out = [
   "docs/closeout-audit-2026-11-18.md",
   "docs/v0.1.0-release-checklist.md",
   "docs/security-audit-0.2.0.md",
+  "docs/security-audit-0.3.0.md",
 ]

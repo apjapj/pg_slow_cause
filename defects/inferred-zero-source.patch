@@ -1,6 +1,6 @@
---- a/pg_slow_cause--0.2.0.sql
-+++ b/pg_slow_cause--0.2.0.sql
-@@ -658,7 +658,7 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -672,7 +672,7 @@
                bloat_dead_rows := 0;
                bloat_dead_pct := 0;
                bloat_dead_bytes := 0;

@@ -1,0 +1,11 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -351,7 +351,7 @@
+              -- (never more than its loops, which is how many took part when the leader did not).
+              CASE WHEN root_total > 0 AND m.actual_time IS NOT NULL AND m.actual_loops > 0
+                   THEN round(100 * (m.actual_time * m.actual_loops)
+-                             / least(m.actual_loops, m.procs) / root_total, 2) END AS share,
++                             / root_total, 2) END AS share,
+              CASE WHEN m.shared_hit + m.shared_read > 0
+                   THEN m.shared_hit / (m.shared_hit + m.shared_read) END AS cache_hit_ratio,
+              coalesce(m.rows_filter, 0) + coalesce(m.rows_join_filter, 0) AS rows_removed,

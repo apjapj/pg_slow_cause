@@ -13,7 +13,7 @@ count repeat offenders later; nothing is stored unless you ask.
 - PostgreSQL 14 or later. Pure SQL: no `shared_preload_libraries`, no restart.
 - Installing needs a superuser for `CREATE EXTENSION`. Every function, table and view is revoked
   from `PUBLIC` until you grant it.
-- Status: 0.2.0. Updates from 0.1.0 with `ALTER EXTENSION pg_slow_cause UPDATE`.
+- Status: 0.3.0. Updates from 0.1.0 and 0.2.0 with `ALTER EXTENSION pg_slow_cause UPDATE`.
 
 ## Example
 
@@ -74,12 +74,21 @@ SELECT slow_cause_save(:'plan'::jsonb, source => 'explain', label => 'checkout, 
 
 It returns a `plan_id` and stores the plan, its findings and where it came from: `source`
 (`explain`, `log`, `tool` or `other`), `queryid` and `captured_at` when you give them. Unknown values
-stay empty; a `VERBOSE` plan made with `compute_query_id` on carries its own query id. Pass
+stay empty; a `VERBOSE` plan made with `compute_query_id` on carries its own query id, so save
+plans from `EXPLAIN (VERBOSE, ...)` or pass `queryid`: a plan without one cannot be grouped by
+statement. Pass
 `keep_plan => false` to keep the findings without the plan text, which can hold literal values from
 the query.
 
-- `slow_cause_findings` is a view of every saved finding with its plan's source, query id and
-  capture time, and no plan text. A monitoring role reads it with `SELECT` on the view alone.
+- `slow_cause_findings` is a view of every saved finding with its plan's source, query id,
+  capture time and plan shape, and no plan text. A monitoring role reads it with `SELECT` on the
+  view alone. The shape (node types, relations and indexes, no values) is kept after the plan text
+  is cleared.
+- `slow_cause_shapes(since => '30 days')` lists the statements saved with more than one plan shape:
+  one row per query id and shape, with plans that have actual timings kept apart from estimate-only
+  plans, how many analyses, how many from logs, and the median and worst execution time of each
+  shape. Several shapes are often normal (skewed values, partition pruning). Pass
+  `only_several => false` for every shape. No plan text.
 - `slow_cause_repeats(since => '30 days')` returns one row per cause and table across the saved
   analyses: how many analyses, findings and distinct query ids, how many came from logs, and the
   worst share. No plan text.
@@ -88,13 +97,13 @@ the query.
   plan order by node type, strategy, relation and join type, with its own time, rows, loops and the
   causes found on each side. Nodes only in one plan are `added` or `removed`; a node of the same type
   that moved to another table or strategy in the same place is `changed`.
-- `slow_cause_prune()` deletes analyses older than 30 days and clears plan text older than 7 days.
+- `slow_cause_prune()` deletes analyses older than 180 days and clears plan text older than 7 days.
   Nothing runs it for you; schedule it.
 
 When [pg_query_regress](https://github.com/apjapj/pg_query_regress) says a query got slower, its
 `query_regress_command(queryid)` prints the `EXPLAIN` to run. Run it with `ANALYZE` (and `BUFFERS`)
 where that is safe, save that plan next to an older one for the same query id, and compare them by
-`plan_id`. Who may read saved plans, and how long they are kept, is in
+`plan_id`; `slow_cause_shapes()` shows whether that query id has been saved with other shapes. Who may read saved plans, and how long they are kept, is in
 [INSTALL.md](INSTALL.md#saved-plans-what-they-hold-and-how-long).
 
 ## Optional: dead rows from pg_bloat_cause
@@ -127,11 +136,13 @@ Then, in the database where you want it:
 ```sql
 CREATE EXTENSION pg_slow_cause;
 GRANT EXECUTE ON FUNCTION slow_cause(jsonb, boolean), slow_cause_text(jsonb, boolean),
-      slow_cause_compare(jsonb, jsonb), slow_cause_repeats(interval) TO monitoring;
+      slow_cause_compare(jsonb, jsonb), slow_cause_repeats(interval),
+      slow_cause_shapes(interval, boolean) TO monitoring;
 GRANT SELECT ON slow_cause_findings TO monitoring;
 ```
 
-On PostgreSQL 13 and older, `CREATE EXTENSION` refuses with a version error. The grants for saving
+That is the whole grant for a read-only reporting role: findings, shapes and repeat counts, never
+plan text. On PostgreSQL 13 and older, `CREATE EXTENSION` refuses with a version error. The grants for saving
 and pruning, and the accepted plan shapes, are in [INSTALL.md](INSTALL.md). The design is in [docs/design.md](docs/design.md).
 
 <!-- BEGIN family section: generated from scripts/family.toml by scripts/family-section.py; edit the list, not this text -->
