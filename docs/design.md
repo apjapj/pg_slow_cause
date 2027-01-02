@@ -109,7 +109,8 @@ sampler.
   read plan text. The pruner gets `DELETE`, `UPDATE (plan, plan_cleared_at)` and
   `SELECT (saved_at, plan_cleared_at)`; it cannot read plan text either. The cascade from
   `slow_cause_plan` deletes the findings without a grant on `slow_cause_finding`.
-- **Retention.** `slow_cause_prune(older_than => '30 days', plan_text_older_than => '7 days')`.
+- **Retention.** `slow_cause_prune(older_than => '30 days', plan_text_older_than => '7 days')`
+  (`older_than` defaults to 180 days from 0.3.0).
   Plan text goes first because the findings are what repeat counts need, and the text is what
   carries literals. Nothing runs it unprompted, as with the family's other prune functions.
   Both tables and the identity sequence are registered with `pg_extension_config_dump`, so a dump
@@ -136,6 +137,54 @@ an `Index Only Scan` with at least 100 heap fetches and at least a tenth of its 
 or above 10 percent of the execution time. JIT `Timing.Generation` is a number before PostgreSQL 17
 and an object from 17 (measured on 14, 17 and 19), so only `Timing.Total` is read. A trigger row's
 relation has no schema in the plan, so `same_source` never joins it to the sibling.
+
+## 0.3.0: plan shapes
+
+- **Shape.** `slow_cause_plan.plan_shape` is the plan's node tree without values: per node the node
+  type, strategy and join type in parentheses, relation name and index name, children in brackets,
+  depth first. The children of `Append` and `Merge Append` are sorted by their own label, because
+  their order follows partitions, not a plan choice (measured on PostgreSQL 17: a generic plan listed
+  the partitions in reverse); children with the same label keep their plan order.
+- **One reading only.** Node type, strategy and join type are written as they are when every word
+  starts with a capital letter, as PostgreSQL writes them, and quoted otherwise; relation and index
+  names go through `quote_ident()`; a field that is not a JSON string is left out. Without that, a
+  relation named `a, Seq Scan on b` gave the same shape as two scans (found by the pre-release
+  audit).
+- **Cost.** The shape is built in one pass: a recursive walk gives each node a pre-order key (below an
+  `Append`, the child's label in hex, then its position), one sort by that key, and brackets from the
+  depth change between neighbours. Measured on 14 and 19: a 10,000-node `Append` 0.08 s, 20,000 nodes
+  0.17 s, a 1,000-level plan 0.17 s (the first version, which rescanned the node list per level, took
+  5 s and 3 s). A plan deeper than 1,000 levels or larger than 100,000 nodes gets no shape, which also
+  bounds the 0.3.0 update's rewrite of kept plans under its table lock. Schema is
+  left out so a `VERBOSE` plan and a plain plan of one statement give one shape. The key is the
+  compare key plus the index name; `slow_cause_compare()` still pairs an index swap as `changed`.
+- **Filled by a trigger, not by the caller.** A `BEFORE INSERT OR UPDATE OF plan` trigger computes
+  the shape from the plan text and keeps the old shape when the text is set to empty. The saver's
+  column grant does not include `plan_shape`, so it cannot forge one, and needs no new grant: column
+  privileges apply to what the statement names, not to what a trigger sets. `slow_cause_save(keep_plan
+  => false)` inserts the plan with `plan_cleared_at` set; the trigger takes the shape and drops the
+  text before the row is stored. A row inserted without text (a restore) keeps the shape it carries.
+  The trigger function is revoked from `PUBLIC` and cannot be called directly.
+- **Shapes per statement.** `slow_cause_shapes(since, only_several)` groups the saved plans in the
+  window by query id, by whether the plan has actual timings, and by shape. Estimate-only plans are
+  kept apart because a generic plan and a real plan of one statement often differ (measured on 17:
+  one query id gave a generic parallel index-only scan, a real index-only scan for a rare value and a
+  real parallel sequential scan for a common one). Partition pruning gives one shape per pruned
+  partition list. So the function lists shapes seen, not plan changes, and leaves the reason to
+  `slow_cause_compare()`. Two closing rows count the analyses it cannot group: no query id, and no
+  shape (saved before 0.3.0 with the text already cleared).
+- **Retention.** The default `older_than` is 180 days. A third interval for text-free rows would
+  duplicate `older_than`, since after `plan_text_older_than` a row holds no text; and adding an
+  argument would make a second function beside the old one (calls become ambiguous) or drop it and
+  lose its grants (measured on 17). Changing a default with `CREATE OR REPLACE` keeps the grants.
+- **Not built: planning statements from pg_stat_statements.** Running `EXPLAIN` on query text other
+  roles wrote plans it as the caller: an immutable function with no arguments is folded at plan
+  time, and a stable one is called for the selectivity estimate, so its body runs with the caller's
+  rights. Measured on 15 and 17: a role with no special rights became superuser when a superuser
+  planned its statement; `SET ROLE` was escaped with `set_config('role', 'none', false)` inside the
+  function; with a `pg_read_all_data` caller it copied a table it could not read. The statement's
+  own role, database and `search_path` are also unknown. pg_slow_cause therefore still never runs
+  `EXPLAIN`; plans come from callers and logs.
 
 ## Grants
 

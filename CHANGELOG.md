@@ -1,5 +1,39 @@
 # pg_slow_cause changes
 
+## 0.3.0 (2027-01-01)
+
+Abstract: "What in this plan is making the query slow?"
+
+- Plan shapes: `slow_cause_plan.plan_shape` holds each saved plan's node tree without values (node
+  type, strategy and join type in parentheses, relation and index per node, children in brackets,
+  `Append` children sorted), for example
+  `Aggregate (Plain) [Hash Join (Inner) [Seq Scan on orders, Hash [Index Scan on "Users" using users_pkey]]]`.
+  Names are quoted where needed, so one shape string stands for one plan tree. The shape is built
+  in one pass (a 10,000-node `Append` in about 0.1 s); a plan deeper than 1,000 levels or larger than
+  100,000 nodes gets none. A trigger fills it from the plan text, also with `keep_plan => false`, and keeps it when
+  `slow_cause_prune()` clears the text. No schema, so a `VERBOSE` and a plain plan of one statement
+  match. The saver needs no new grant and cannot write it. `slow_cause_findings` shows it as its
+  last column.
+- `slow_cause_shapes(since, only_several)`: the shapes saved per query id, with plans that have
+  actual timings kept apart from estimate-only plans, the analyses, plans from logs, median and
+  worst execution time of each shape, and closing rows counting analyses with no query id or no
+  shape. By default only statements seen with more than one shape of the same kind. Several shapes
+  are often normal (skewed values, partition pruning); the rows say which, not why.
+- `slow_cause_prune()` keeps its signature; the default `older_than` is now 180 days (was 30). After
+  the 7 days of plan text an analysis holds no literal values, so it is kept longer by default.
+- Privacy: a scheduled `slow_cause_prune()` that passes no `older_than` now keeps findings, labels
+  and plan shapes for 180 days instead of 30. Pass `older_than => '30 days'` to keep the old
+  retention.
+- Fixed: `node_share` below a `Gather` or `Gather Merge` was time times loops summed over the
+  parallel processes and could pass 100% (seen at 137 to 144% on PostgreSQL 16). It
+  is now divided by the processes that ran the node: `Workers Launched` + 1, never more than the
+  node's loops.
+- Update script from 0.2.0: shapes are filled for saved plans whose text is still kept; plans whose
+  text was cleared or never kept stay without a shape. Prune calls that pass `older_than` behave as
+  before; calls that rely on the default now keep text-free analyses for 180 days.
+- Four recorded defects: `shape-lost-on-prune`, `parallel-share-summed`, `shape-names-unquoted` and
+  `shape-size-uncapped`.
+
 ## 0.2.0 (2026-12-31)
 
 Abstract: "What in this plan is making the query slow?"

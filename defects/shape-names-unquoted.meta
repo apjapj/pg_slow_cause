@@ -1,0 +1,6 @@
+id=shape-names-unquoted
+class=audit
+found=2027-01-01 0.3.0 pre-release audit (SC3-2)
+fixed=0.3.0
+test=test/08_shapes.sql
+detail=Names in a plan shape must be quoted where needed, or two different plan trees can give the same shape and hide a plan change.

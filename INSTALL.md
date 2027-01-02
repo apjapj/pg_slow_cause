@@ -54,9 +54,9 @@ and `pruner` runs retention.
 | `CREATE EXTENSION` | superuser | installs the extension files | refused |
 | `slow_cause(jsonb, boolean)`, `slow_cause_text(jsonb, boolean)` | `EXECUTE` to `monitoring` | analyse a supplied plan; stores nothing | refused |
 | `slow_cause_compare(jsonb, jsonb)` | `EXECUTE` to `monitoring`, with `slow_cause(jsonb, boolean)` | compare two supplied plans | refused |
-| `slow_cause_findings` (view), `slow_cause_repeats(interval)` | `SELECT` on the view and `EXECUTE` on the function to `monitoring` | the saved findings and repeat offenders, with where each plan came from but no plan text; no grant on the tables is needed | refused |
+| `slow_cause_findings` (view), `slow_cause_repeats(interval)`, `slow_cause_shapes(interval, boolean)` | `SELECT` on the view and `EXECUTE` on the functions to `monitoring` | the saved findings, plan shapes, repeat offenders and shapes per statement, with where each plan came from but no plan text; no grant on the tables is needed | refused |
 | `slow_cause_save(jsonb, text, bigint, timestamptz, text, boolean, boolean)` | `EXECUTE` to `saver`, with `slow_cause(jsonb, boolean)` | analyse and save a plan | refused |
-| `slow_cause_plan` | to `saver`: `INSERT (source, queryid, captured_at, label, same_source, has_actuals, planning_ms, execution_ms, plan, plan_cleared_at)` and `SELECT (plan_id)` | write the plan row and return its id; `saved_by` and `saved_at` are left out on purpose, so they always take their defaults | refused |
+| `slow_cause_plan` | to `saver`: `INSERT (source, queryid, captured_at, label, same_source, has_actuals, planning_ms, execution_ms, plan, plan_cleared_at)` and `SELECT (plan_id)` | write the plan row and return its id; `saved_by` and `saved_at` are left out on purpose, so they always take their defaults; `plan_shape` is left out too, because a trigger fills it from the plan | refused |
 | `slow_cause_finding` | `INSERT` to `saver` | write the findings | refused |
 | `slow_cause_plan` | `SELECT` to `plan_reader` only | the saved plan text, which can hold literal values from queries; also needed by `slow_cause_compare(bigint, bigint)` | plan text and compare by id refused |
 | `slow_cause_prune(interval, interval)` | `EXECUTE` to `pruner` | retention | refused |
@@ -68,7 +68,8 @@ For example:
 
 ```sql
 GRANT EXECUTE ON FUNCTION slow_cause(jsonb, boolean), slow_cause_text(jsonb, boolean),
-      slow_cause_compare(jsonb, jsonb), slow_cause_repeats(interval) TO monitoring;
+      slow_cause_compare(jsonb, jsonb), slow_cause_repeats(interval),
+      slow_cause_shapes(interval, boolean) TO monitoring;
 GRANT SELECT ON slow_cause_findings TO monitoring;
 
 GRANT EXECUTE ON FUNCTION slow_cause(jsonb, boolean),
@@ -93,12 +94,15 @@ that `slow_cause_save()` would not have made, so grant the saver role to trusted
 A saved plan keeps the `EXPLAIN` JSON as supplied. Its filter and index conditions can carry literal
 values from the query, and a `VERBOSE` plan carries output column expressions. That text sits only
 in `slow_cause_plan.plan`. The findings, the view and the repeat counts carry plan fields such as
-row counts, times, node types, relation, index and trigger names, but not the plan text.
+row counts, times, node types, relation, index and trigger names, and the plan shape (the node
+tree with node types, relation and index names and no values; none for a plan deeper than 1,000
+levels or larger than 100,000 nodes), but not the plan text. The shape
+names every relation and index in the plan, not only those with a finding.
 
 - `slow_cause_save(plan, keep_plan => false)` saves the findings without the plan text.
-- `slow_cause_prune(older_than => '30 days', plan_text_older_than => '7 days')` deletes analyses
+- `slow_cause_prune(older_than => '180 days', plan_text_older_than => '7 days')` deletes analyses
   older than the first interval and clears the plan text of those older than the second, keeping
-  their findings. Those are the defaults. Nothing runs it on its own: schedule it, for example
+  their findings and plan shape. Those are the defaults. Nothing runs it on its own: schedule it, for example
   daily with `pg_cron` as the `pruner` role.
 - `pg_dump` dumps both tables, so saved plans travel with a dump. Prune before a dump that leaves
   your control.
@@ -151,6 +155,22 @@ DROP EXTENSION pg_slow_cause;
 
 Dropping the extension deletes the saved analyses with it. `make check-uninstall` proves a clean
 drop and a clean script pair.
+
+## Update from 0.2.0
+
+```sql
+ALTER EXTENSION pg_slow_cause UPDATE TO '0.3.0';
+```
+
+`slow_cause()`, `slow_cause_save()` and `slow_cause_prune()` keep their signatures and grants; the
+saver and pruner grants above are unchanged. Saved plans whose text is still kept get a plan shape
+during the update; plans whose text was already cleared, or saved with `keep_plan => false`, stay
+without one and are counted as `shape unknown` by `slow_cause_shapes()`. The default `older_than` of
+`slow_cause_prune()` is now 180 days: a scheduled call that passes `older_than` behaves as before,
+one that relies on the default keeps text-free analyses longer. Analyses deleted before the update
+stay deleted. `node_share` below a parallel `Gather` is now a share of elapsed time, so shares saved
+before the update can be higher than the same plan saved after it. `slow_cause_shapes()` is new and
+needs the `monitoring` grant above.
 
 ## Update from 0.1.0
 

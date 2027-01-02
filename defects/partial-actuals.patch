@@ -1,6 +1,6 @@
---- a/pg_slow_cause--0.2.0.sql
-+++ b/pg_slow_cause--0.2.0.sql
-@@ -232,7 +232,7 @@
+--- a/pg_slow_cause--0.3.0.sql
++++ b/pg_slow_cause--0.3.0.sql
+@@ -233,7 +233,7 @@
      INTO v_count, v_any, v_all
      FROM nodes;
  

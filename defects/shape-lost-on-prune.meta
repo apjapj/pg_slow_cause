@@ -1,0 +1,6 @@
+id=shape-lost-on-prune
+class=design
+found=2027-01-01 0.3.0 build
+fixed=0.3.0
+test=test/08_shapes.sql
+detail=Clearing the plan text (slow_cause_prune) must keep the plan shape; it is the part of a saved plan meant to outlive the text.

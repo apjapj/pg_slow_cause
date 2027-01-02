@@ -220,14 +220,14 @@ SELECT throws_ok(
 );
 RESET ROLE;
 
--- Pruning: plan text after 7 days, whole analyses after 30, as the pruner role.
+-- Pruning: plan text after 7 days, whole analyses after 180 (30 before 0.3.0), as the pruner role.
 UPDATE slow_cause_plan SET saved_at = now() - interval '8 days' WHERE label = 'stale run';
-UPDATE slow_cause_plan SET saved_at = now() - interval '31 days' WHERE label = 'verbose run';
+UPDATE slow_cause_plan SET saved_at = now() - interval '181 days' WHERE label = 'verbose run';
 SET ROLE slow_test_pruner;
 SELECT results_eq(
     $$SELECT analyses_deleted, plan_texts_cleared FROM slow_cause_prune()$$,
     $$VALUES (1::bigint, 1::bigint)$$,
-    'prune deletes the 31-day-old analysis and clears the 8-day-old plan text'
+    'prune deletes the 181-day-old analysis and clears the 8-day-old plan text'
 );
 RESET ROLE;
 SELECT ok(
